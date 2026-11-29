@@ -14,9 +14,9 @@ public class Main {
 
         // TODO: enable these lines once DatabaseManager, AuthService, BillingService
         //       and ConsoleApp are implemented.
-        // DatabaseManager db = DatabaseManager.getInstance();
-        // AuthService auth = new AuthService(db);
-        // BillingService billing = new BillingService(db);
-        // new ConsoleApp(db, auth, billing).start();
+        DatabaseManager db = DatabaseManager.getInstance();
+        AuthService auth = new AuthService(db);
+        BillingService billing = new BillingService(db);
+        new ConsoleApp(db, auth, billing).start();
     }
 }
