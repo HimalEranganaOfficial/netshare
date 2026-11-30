@@ -68,12 +68,12 @@ public class SampleData {
         // ---- the five people who share the bill ----
         LocalDate jan = LocalDate.of(2026, 1, 5);
         LocalDate apr = LocalDate.of(2026, 4, 10);
-        Admin himal = new Admin(0, "Himal Erangana", "himal", hash, "0710000001", true, jan);
-        Moderator dilshan = new Moderator(0, "Dilshan Fernando", "dilshan", hash, "0710000002", true, jan);
-        Member kavindu = new Member(0, "Kavindu Jayasinghe", "kavindu", hash, "0710000003", true, jan, jan);
-        Member matheesha = new Member(0, "Matheesha Silva", "matheesha", hash, "0710000004", true, jan, jan);
-        Member shehan = new Member(0, "Shehan Perera", "shehan", hash, "0710000005", true, apr, apr);
-        for (User u : List.of(himal, dilshan, kavindu, matheesha, shehan)) {
+        Admin himal = new Admin(0, "Himal Erangana", "himalerangana", hash, "0710000001", true, jan);
+        Moderator nimesh = new Moderator(0, "A. Nimesh Hirantha", "nimesh2005", hash, "0710000002", true, jan);
+        Member dinith = new Member(0, "Dinith Thadithya", "dinith123", hash, "0710000003", true, jan, jan);
+        Member matheesha = new Member(0, "Matheesha", "matheesha", hash, "0710000004", true, jan, jan);
+        Member shehan = new Member(0, "Shehan Vishmitha", "shehan", hash, "0710000005", true, apr, apr);
+        for (User u : List.of(himal, nimesh, dinith, matheesha, shehan)) {
             db.insertUser(u);
         }
 
@@ -86,8 +86,8 @@ public class SampleData {
         // ---- bills (January to October) and the payments for them ----
         List<Person> people = List.of(
                 new Person(himal, YearMonth.from(jan), "Cash", 27),
-                new Person(dilshan, YearMonth.from(jan), "Bank transfer", 28),
-                new Person(kavindu, YearMonth.from(jan), "Cash", 29),
+                new Person(nimesh, YearMonth.from(jan), "Bank transfer", 28),
+                new Person(dinith, YearMonth.from(jan), "Cash", 29),
                 new Person(matheesha, YearMonth.from(jan), "Mobile wallet", 27),
                 new Person(shehan, YearMonth.from(apr), "Bank transfer", 28));
 
@@ -104,7 +104,7 @@ public class SampleData {
             BigDecimal share = total.divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_UP);
             // the bill message arrives on the 26th of the same month
             db.insertBill(new MonthlyBill(0, ym.getMonthValue(), ym.getYear(), total, count, share,
-                    dilshan.getUserId(), ym.atDay(26)));
+                    nimesh.getUserId(), ym.atDay(26)));
             bills++;
 
             for (Person p : people) {
@@ -116,8 +116,8 @@ public class SampleData {
                 boolean sep = ym.getMonthValue() == 9;
                 boolean oct = ym.getMonthValue() == 10;
                 switch (p.user().getUsername()) {
-                    case "dilshan" -> { if (oct) { amount = BigDecimal.ZERO; } }                 // has not paid October yet
-                    case "kavindu" -> {
+                    case "nimesh2005" -> { if (oct) { amount = BigDecimal.ZERO; } }                 // has not paid October yet
+                    case "dinith123" -> {
                         if (sep) { amount = new BigDecimal("300.00"); note = "Part payment"; }   // paid only part of September
                         if (oct) { amount = BigDecimal.ZERO; }                                    // nothing for October yet
                     }
@@ -140,9 +140,9 @@ public class SampleData {
         System.out.println("Sample data loaded: 5 people, 2 VPN customers, " + bills + " bills, " + payments + " payments.");
         System.out.println("Every account has the password: " + DEMO_PASSWORD);
         System.out.println();
-        System.out.printf("%-20s %-10s %-10s %s%n", "Name", "Username", "Role", "Balance");
+        System.out.printf("%-20s %-15s %-10s %s%n", "Name", "Username", "Role", "Balance");
         for (User u : db.findAllBillPayers()) {
-            System.out.printf("%-20s %-10s %-10s %s%n", u.getFullName(), u.getUsername(), u.getRole(),
+            System.out.printf("%-20s %-15s %-10s %s%n", u.getFullName(), u.getUsername(), u.getRole(),
                     billing.calculateBalance(u).toPlainString());
         }
         System.out.println("(positive = still to pay, negative = paid in advance)");
