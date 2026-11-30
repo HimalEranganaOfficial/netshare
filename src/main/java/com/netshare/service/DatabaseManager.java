@@ -227,9 +227,22 @@ public class DatabaseManager {
         return toMembers(queryUsers("SELECT * FROM users WHERE role='MEMBER' AND active=1 ORDER BY user_id", NO_PARAMS));
     }
 
-    /** Number of active users with the MEMBER role (the people who share the bill). */
+    /** Number of active users with the MEMBER role only (the Admin and Moderator are not counted). */
     public synchronized int countActiveMembers() {
         return queryInt("SELECT COUNT(*) FROM users WHERE role='MEMBER' AND active=1");
+    }
+
+    /**
+     * Everyone who shares the internet bill: the Admin, the Moderator and all Members
+     * (active or not, because old bills and payment history still belong to them).
+     */
+    public synchronized List<User> findAllBillPayers() {
+        return queryUsers("SELECT * FROM users ORDER BY user_id", NO_PARAMS);
+    }
+
+    /** Number of active people who share the bill (all roles). Used when a bill is entered. */
+    public synchronized int countActiveBillPayers() {
+        return queryInt("SELECT COUNT(*) FROM users WHERE active=1");
     }
 
     /** Number of users of every role. Zero means this is the first run. */

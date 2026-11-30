@@ -16,11 +16,14 @@ import com.netshare.user.User;
  * The business logic: bills, dues, paid amounts and balances.
  * Rules: never print or read from the console here, and money is always BigDecimal.
  *
+ * Everyone who lives in the boarding place shares the bill equally: the Admin, the
+ * Moderator and the Members. So the methods below work with any User, not only Members.
+ *
  * Owner: billing-service branch.
  */
 public class BillingService {
 
-    /** Payment status of a member for one month (FR4). */
+    /** Payment status of a person for one month (FR4). */
     public enum PaymentStatus {
         PAID,
         PARTIALLY_PAID,
@@ -52,9 +55,10 @@ public class BillingService {
             throw new IllegalStateException("A bill already exists for " + month + "/" + year + ".");
         }
 
-        int activeCount = databaseManager.countActiveMembers();
+        // Admin, Moderator and Members all share the bill.
+        int activeCount = databaseManager.countActiveBillPayers();
         if (activeCount <= 0) {
-            throw new IllegalStateException("There are no active members to share the bill.");
+            throw new IllegalStateException("There are no active people to share the bill.");
         }
 
         // MonthlyBill calculates sharePerMember itself (calculateShare()).
@@ -63,12 +67,23 @@ public class BillingService {
         return bill;
     }
 
-    // ---- FR2: total amount due of a member ----
-    public BigDecimal calculateTotalDue(Member member) {
-        YearMonth joined = YearMonth.from(member.getJoinedDate());
+    /**
+     * The first month a person pays for: the month a Member joined, or the month the
+     * Admin / Moderator account was created.
+     */
+    public YearMonth getBillingStart(User user) {
+        if (user instanceof Member member) {
+            return YearMonth.from(member.getJoinedDate());
+        }
+        return YearMonth.from(user.getCreatedDate());
+    }
+
+    // ---- FR2: total amount due of a person ----
+    public BigDecimal calculateTotalDue(User user) {
+        YearMonth start = getBillingStart(user);
         BigDecimal total = BigDecimal.ZERO;
         for (MonthlyBill bill : databaseManager.findAllBills()) {
-            if (isPayableFor(bill, joined)) {
+            if (isPayableFor(bill, start)) {
                 total = total.add(bill.getSharePerMember());
             }
         }
@@ -76,30 +91,30 @@ public class BillingService {
     }
 
     // ---- FR3: total paid and balance ----
-    public BigDecimal calculateTotalPaid(Member member) {
+    public BigDecimal calculateTotalPaid(User user) {
         BigDecimal total = BigDecimal.ZERO;
-        for (Payment p : databaseManager.findPaymentsByMember(member.getUserId())) {
+        for (Payment p : databaseManager.findPaymentsByMember(user.getUserId())) {
             total = total.add(p.getAmountPaid());
         }
         return total;
     }
 
     /** Balance = total due - total paid. A negative balance means an advance payment. */
-    public BigDecimal calculateBalance(Member member) {
-        return calculateTotalDue(member).subtract(calculateTotalPaid(member));
+    public BigDecimal calculateBalance(User user) {
+        return calculateTotalDue(user).subtract(calculateTotalPaid(user));
     }
 
     // ---- FR4: payment status for one month ----
-    public PaymentStatus getPaymentStatus(Member member, int month, int year) {
+    public PaymentStatus getPaymentStatus(User user, int month, int year) {
         MonthlyBill bill = requireBill(month, year);
 
-        // Nothing is owed for months before the joining month.
-        if (!isPayableFor(bill, YearMonth.from(member.getJoinedDate()))) {
+        // Nothing is owed for months before the person started sharing the bill.
+        if (!isPayableFor(bill, getBillingStart(user))) {
             return PaymentStatus.PAID;
         }
 
         BigDecimal share = bill.getSharePerMember();
-        BigDecimal paid = paidInMonth(member, month, year);
+        BigDecimal paid = paidInMonth(user, month, year);
 
         if (paid.compareTo(share) >= 0) {
             return PaymentStatus.PAID;
@@ -110,28 +125,41 @@ public class BillingService {
         return PaymentStatus.UNPAID;
     }
 
-    // ---- FR5: monthly summary of all members ----
+    // ---- FR5: monthly summary of everyone who shares the bill ----
     public List<MemberSummaryRow> generateMonthlySummary(int month, int year) {
         MonthlyBill bill = requireBill(month, year);
 
         List<MemberSummaryRow> rows = new ArrayList<>();
-        for (Member m : databaseManager.findAllMembers()) {
-            if (!isPayableFor(bill, YearMonth.from(m.getJoinedDate()))) {
-                continue; // had not joined yet
+        for (User person : databaseManager.findAllBillPayers()) {
+            if (!isPayableFor(bill, getBillingStart(person))) {
+                continue; // had not started sharing the bill yet
             }
             BigDecimal share = bill.getSharePerMember();
-            BigDecimal paid = paidInMonth(m, month, year);
-            rows.add(new MemberSummaryRow(m.getFullName(), share, paid, share.subtract(paid)));
+            BigDecimal paid = paidInMonth(person, month, year);
+            rows.add(new MemberSummaryRow(person.getFullName(), share, paid, share.subtract(paid)));
         }
         return rows;
     }
 
     // ---- extra methods needed by the Admin reports ----
+
+    /** Everyone (Admin, Moderator and Members) whose balance is greater than zero. */
+    public List<User> getUsersWithUnpaidBalances() {
+        List<User> result = new ArrayList<>();
+        for (User person : databaseManager.findAllBillPayers()) {
+            if (calculateBalance(person).compareTo(BigDecimal.ZERO) > 0) {
+                result.add(person);
+            }
+        }
+        return result;
+    }
+
+    /** Same report, but only the people with the MEMBER role (kept so existing code still compiles). */
     public List<Member> getMembersWithUnpaidBalances() {
         List<Member> result = new ArrayList<>();
-        for (Member m : databaseManager.findAllMembers()) {
-            if (calculateBalance(m).compareTo(BigDecimal.ZERO) > 0) {
-                result.add(m);
+        for (User person : getUsersWithUnpaidBalances()) {
+            if (person instanceof Member member) {
+                result.add(member);
             }
         }
         return result;
@@ -139,8 +167,8 @@ public class BillingService {
 
     public BigDecimal getTotalCollected() {
         BigDecimal total = BigDecimal.ZERO;
-        for (Member m : databaseManager.findAllMembers()) {
-            total = total.add(calculateTotalPaid(m));
+        for (Payment p : databaseManager.findAllPayments()) {
+            total = total.add(p.getAmountPaid());
         }
         return total;
     }
@@ -170,16 +198,16 @@ public class BillingService {
         return bill;
     }
 
-    /** A member pays for the month of joining and every month after it (same rule as Member.viewMonthlyBills). */
-    private boolean isPayableFor(MonthlyBill bill, YearMonth joined) {
-        return !YearMonth.of(bill.getBillYear(), bill.getBillMonth()).isBefore(joined);
+    /** A person pays for the month they started sharing the bill and every month after it. */
+    private boolean isPayableFor(MonthlyBill bill, YearMonth start) {
+        return !YearMonth.of(bill.getBillYear(), bill.getBillMonth()).isBefore(start);
     }
 
-    /** Sum of the member's payments whose payment date falls in the given month. */
-    private BigDecimal paidInMonth(Member member, int month, int year) {
+    /** Sum of the person's payments whose payment date falls in the given month. */
+    private BigDecimal paidInMonth(User user, int month, int year) {
         YearMonth target = YearMonth.of(year, month);
         BigDecimal total = BigDecimal.ZERO;
-        for (Payment p : databaseManager.findPaymentsByMember(member.getUserId())) {
+        for (Payment p : databaseManager.findPaymentsByMember(user.getUserId())) {
             if (YearMonth.from(p.getPaymentDate()).equals(target)) {
                 total = total.add(p.getAmountPaid());
             }

@@ -4,8 +4,10 @@ import java.io.Console;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.Month;
+import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.time.format.TextStyle;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.NoSuchElementException;
@@ -83,6 +85,7 @@ public class ConsoleApp {
     private boolean runFirstTimeSetup() {
         System.out.println("\nNo users found, so this is the first run.");
         System.out.println("Let's create the first two accounts. The Admin adds all members later.");
+        System.out.println("The Admin and the Moderator also share the monthly bill, like everyone else.");
 
         System.out.println("\n--- System Admin (owner of the router) ---");
         if (!createFirstAccount(Role.ADMIN)) {
@@ -161,10 +164,10 @@ public class ConsoleApp {
         while (loggedIn) {
             System.out.println("\n--- Admin menu ---");
             System.out.println(" 1. Add member");
-            System.out.println(" 2. List members");
+            System.out.println(" 2. List everyone who shares the bill");
             System.out.println(" 3. Update member");
             System.out.println(" 4. Deactivate member");
-            System.out.println(" 5. Record payment");
+            System.out.println(" 5. Record payment (any person)");
             System.out.println(" 6. Add VPN subscription");
             System.out.println(" 7. Renew VPN subscription");
             System.out.println(" 8. Cancel VPN subscription");
@@ -172,10 +175,11 @@ public class ConsoleApp {
             System.out.println("10. Report: monthly summary");
             System.out.println("11. Report: members with unpaid balances");
             System.out.println("12. Report: total collected");
+            System.out.println("13. My own bill and payments");
             System.out.println(" 0. Log out");
             switch (readInt("Choose: ")) {
                 case 1 -> attempt(() -> addMember(admin));
-                case 2 -> attempt(this::listMembers);
+                case 2 -> attempt(this::listPeople);
                 case 3 -> attempt(() -> updateMember(admin));
                 case 4 -> attempt(() -> deactivateMember(admin));
                 case 5 -> attempt(() -> recordPayment(admin));
@@ -184,8 +188,9 @@ public class ConsoleApp {
                 case 8 -> attempt(() -> cancelVpn(admin));
                 case 9 -> attempt(() -> correctBill(admin));
                 case 10 -> attempt(() -> monthlySummary(admin));
-                case 11 -> attempt(() -> unpaidMembers(admin));
+                case 11 -> attempt(this::unpaidPeople);
                 case 12 -> attempt(() -> totalCollected(admin));
+                case 13 -> attempt(() -> myAccount(admin));
                 case 0 -> loggedIn = false;
                 default -> System.out.println("Invalid choice.");
             }
@@ -205,13 +210,13 @@ public class ConsoleApp {
         System.out.println("Member added.");
     }
 
-    private void listMembers() {
-        List<Member> members = databaseManager.findAllMembers();
-        if (members.isEmpty()) {
-            System.out.println("No members yet.");
+    private void listPeople() {
+        List<User> people = databaseManager.findAllBillPayers();
+        if (people.isEmpty()) {
+            System.out.println("Nobody has been added yet.");
             return;
         }
-        printMemberTable(members);
+        printPeopleTable(people);
     }
 
     private void updateMember(Admin admin) {
@@ -243,8 +248,8 @@ public class ConsoleApp {
     }
 
     private void recordPayment(Admin admin) {
-        Member member = chooseMember(false);
-        if (member == null) {
+        User payer = choosePayer();
+        if (payer == null) {
             return;
         }
         BigDecimal amount = readMoney("Amount paid (Rs.): ");
@@ -252,8 +257,8 @@ public class ConsoleApp {
         String method = emptyToNull(readLine("Method (e.g. Cash, Bank transfer): "));
         String note = emptyToNull(readLine("Note (optional): "));
 
-        admin.recordPayment(member.getUserId(), amount, date, method, note, databaseManager);
-        System.out.println("Payment recorded: " + rs(amount) + " from " + member.getFullName() + " on " + date + ".");
+        admin.recordPayment(payer.getUserId(), amount, date, method, note, databaseManager);
+        System.out.println("Payment recorded: " + rs(amount) + " from " + payer.getFullName() + " on " + date + ".");
     }
 
     private void addVpn(Admin admin) {
@@ -334,15 +339,16 @@ public class ConsoleApp {
         }
     }
 
-    private void unpaidMembers(Admin admin) {
-        List<Member> unpaid = admin.viewMembersWithUnpaidBalances(billingService);
-        if (unpaid == null || unpaid.isEmpty()) {
+    private void unpaidPeople() {
+        List<User> unpaid = billingService.getUsersWithUnpaidBalances();
+        if (unpaid.isEmpty()) {
             System.out.println("Nobody owes money.");
             return;
         }
-        System.out.printf("%-24s %-16s%n", "Member", "Still to pay");
-        for (Member member : unpaid) {
-            System.out.printf("%-24s %-16s%n", member.getFullName(), rs(billingService.calculateBalance(member)));
+        System.out.printf("%-24s %-11s %-16s%n", "Name", "Role", "Still to pay");
+        for (User person : unpaid) {
+            System.out.printf("%-24s %-11s %-16s%n", person.getFullName(), person.getRole(),
+                    rs(billingService.calculateBalance(person)));
         }
     }
 
@@ -360,10 +366,12 @@ public class ConsoleApp {
             System.out.println("\n--- Moderator menu ---");
             System.out.println("1. Enter monthly bill");
             System.out.println("2. View bill history");
+            System.out.println("3. My own bill and payments");
             System.out.println("0. Log out");
             switch (readInt("Choose: ")) {
                 case 1 -> attempt(() -> enterBill(moderator));
                 case 2 -> attempt(() -> billHistory(moderator));
+                case 3 -> attempt(() -> myAccount(moderator));
                 case 0 -> loggedIn = false;
                 default -> System.out.println("Invalid choice.");
             }
@@ -427,6 +435,51 @@ public class ConsoleApp {
             System.out.println("No payments recorded yet.");
             return;
         }
+        printPaymentTable(payments);
+    }
+
+    private void myBalance(Member member) {
+        printBalance(member.viewTotalPaid(billingService), member.viewBalance(billingService));
+    }
+
+    // =====================================================================
+    //  The Admin and the Moderator share the bill too
+    // =====================================================================
+
+    /** Own bills, payments and balance of the logged-in Admin or Moderator. */
+    private void myAccount(User user) {
+        YearMonth start = billingService.getBillingStart(user);
+        System.out.println("\n" + user.getFullName() + " - sharing the bill since " + sharingSince(user));
+
+        List<MonthlyBill> mine = new ArrayList<>();
+        for (MonthlyBill bill : databaseManager.findAllBills()) {
+            if (!YearMonth.of(bill.getBillYear(), bill.getBillMonth()).isBefore(start)) {
+                mine.add(bill);
+            }
+        }
+        if (mine.isEmpty()) {
+            System.out.println("No bills for you yet.");
+        } else {
+            printBillTable(mine);
+        }
+
+        System.out.println();
+        List<Payment> payments = databaseManager.findPaymentsByMember(user.getUserId());
+        if (payments.isEmpty()) {
+            System.out.println("No payments recorded yet.");
+        } else {
+            printPaymentTable(payments);
+        }
+
+        System.out.println();
+        printBalance(billingService.calculateTotalPaid(user), billingService.calculateBalance(user));
+    }
+
+    // =====================================================================
+    //  Printing helpers
+    // =====================================================================
+
+    private void printPaymentTable(List<Payment> payments) {
         System.out.printf("%-12s %-16s %-16s %s%n", "Date", "Amount", "Method", "Note");
         for (Payment p : payments) {
             System.out.printf("%-12s %-16s %-16s %s%n", p.getPaymentDate(), rs(p.getAmountPaid()),
@@ -434,9 +487,7 @@ public class ConsoleApp {
         }
     }
 
-    private void myBalance(Member member) {
-        BigDecimal paid = member.viewTotalPaid(billingService);
-        BigDecimal balance = member.viewBalance(billingService);
+    private void printBalance(BigDecimal paid, BigDecimal balance) {
         System.out.println("Total paid: " + rs(paid));
         if (balance.signum() > 0) {
             System.out.println("Still to pay: " + rs(balance));
@@ -447,9 +498,24 @@ public class ConsoleApp {
         }
     }
 
-    // =====================================================================
-    //  Printing helpers
-    // =====================================================================
+    /** The date from which a person shares the bill (members: joined date, staff: account created). */
+    private LocalDate sharingSince(User user) {
+        return (user instanceof Member member) ? member.getJoinedDate() : user.getCreatedDate();
+    }
+
+    private void printPeopleTable(List<User> people) {
+        System.out.printf("%-4s %-22s %-10s %-14s %-13s %-7s %-12s %s%n",
+                "ID", "Name", "Role", "Username", "Phone", "Active", "Since", "VPN");
+        for (User u : people) {
+            String vpn = "-";
+            if (u instanceof Member m && m.getVpnSubscription() != null) {
+                vpn = m.getVpnSubscription().getStatus().toString();
+            }
+            System.out.printf("%-4d %-22s %-10s %-14s %-13s %-7s %-12s %s%n",
+                    u.getUserId(), u.getFullName(), u.getRole(), u.getUsername(), nullToDash(u.getPhoneNumber()),
+                    u.isActive() ? "yes" : "no", sharingSince(u), vpn);
+        }
+    }
 
     private void printMemberTable(List<Member> members) {
         System.out.printf("%-4s %-22s %-14s %-13s %-7s %-12s %s%n",
@@ -505,6 +571,27 @@ public class ConsoleApp {
     // =====================================================================
     //  Choosing and error handling
     // =====================================================================
+
+    /** Shows everyone who shares the bill and lets the user pick one by ID. Returns null if cancelled. */
+    private User choosePayer() {
+        List<User> people = databaseManager.findAllBillPayers();
+        if (people.isEmpty()) {
+            System.out.println("Nobody has been added yet.");
+            return null;
+        }
+        printPeopleTable(people);
+        int id = readInt("Person ID (0 = cancel): ");
+        if (id == 0) {
+            return null;
+        }
+        for (User person : people) {
+            if (person.getUserId() == id) {
+                return person;
+            }
+        }
+        System.out.println("There is no person with that ID.");
+        return null;
+    }
 
     /** Shows the members and lets the user pick one by ID. Returns null if cancelled. */
     private Member chooseMember(boolean activeOnly) {
