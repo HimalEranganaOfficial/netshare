@@ -7,7 +7,7 @@ import com.netshare.service.DatabaseManager;
 
 /**
  * NetShare - Shared Internet Bill & VPN User Management System
- * BECS 12243 Group Project (Group 05)
+ * BECS 12243 Group Project (Group 04)
  *
  * Entry point of the application. Main only creates the objects and starts the
  * user interface. It contains no business logic.
